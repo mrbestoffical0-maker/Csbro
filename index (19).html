@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>CS BRO</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#08090c;--glass:rgba(255,255,255,.055);--line:rgba(255,255,255,.11);--text:#f3f4f6;--mute:#969ba6;--red:#ff2f3f;--ct:#4d9dff;--t:#f2b33d}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{min-height:100vh;background:radial-gradient(90% 45% at 50% 0,rgba(255,47,63,.22),transparent) fixed,var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:440px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));display:grid;gap:12px}
+[hidden]{display:none!important}
+h1{font-size:60px;font-weight:900;font-style:italic;text-align:center;letter-spacing:-2px;margin:9vh 0 0}
+h1::after{content:"";display:block;width:72px;height:4px;margin:4px auto 0;background:var(--red)}
+h2{font-size:16px}
+.sub,.mute{color:var(--mute);text-align:center}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:14px;display:grid;gap:10px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+button,input,select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:var(--text);font:600 16px system-ui,sans-serif;padding:0 12px}
+button{cursor:pointer}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.primary{background:var(--red);border-color:var(--red);color:#fff}
+select option{background:#15171c}
+#codeInput{text-align:center;text-transform:uppercase;letter-spacing:8px;font-size:22px}
+#codeInput::placeholder{letter-spacing:normal;text-transform:none;font-size:15px}
+#code{font-size:42px;font-weight:900;letter-spacing:8px;text-align:center}
+.row{display:flex;gap:8px}
+.head{display:flex;justify-content:space-between;align-items:center}
+.player{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.badge{min-width:38px;text-align:center;font-weight:900;border:1px solid;border-radius:6px;padding:2px 6px;color:var(--mute)}
+.badge.CT{color:var(--ct)}.badge.T{color:var(--t)}
+.info{flex:1;min-width:0;overflow-wrap:anywhere}
+.info small{display:block;color:var(--mute)}
+.bar{height:4px;background:var(--line);border-radius:4px;margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--red)}
+#error{border-color:var(--red);background:rgba(255,47,63,.13);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#fff;color:#000;padding:9px 16px;border-radius:20px;font-weight:700;width:max-content;max-width:90vw}
+</style>
+</head>
+<body>
+<main>
+  <div id="error" class="card" role="alert" hidden></div>
+
+  <section id="home" style="display:grid;gap:12px">
+    <h1>CS BRO</h1>
+    <p class="sub">5v5 AR Laser Tag</p>
+    <div class="card">
+      <button id="createBtn" class="primary">Lobbi yaratish</button>
+      <input id="codeInput" maxlength="5" placeholder="5 belgili kod" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Lobbi kodi">
+      <button id="joinBtn">Lobbiga qo'shilish</button>
+    </div>
+  </section>
+
+  <section id="lobby" style="display:grid;gap:12px" hidden>
+    <div class="card">
+      <p class="mute">Lobbi kodi</p>
+      <div id="code"></div>
+      <div class="row"><button id="copyBtn">Nusxalash</button><button id="shareBtn">Ulashish</button><button id="leaveBtn">Chiqish</button></div>
+      <p class="mute" id="me"></p>
+    </div>
+    <div class="card">
+      <div class="head"><h2>O'yinchilar</h2><span class="mute" id="version"></span></div>
+      <div id="players"></div>
+      <button id="retryBtn" hidden>Qayta ulanish</button>
+    </div>
+    <div class="card">
+      <select id="target" aria-label="Nishon"></select>
+      <div class="row">
+        <select id="weapon" aria-label="Qurol"><option value="usp">USP</option><option value="ak">AK</option><option value="awp">AWP</option></select>
+        <select id="zone" aria-label="Zona"><option value="body">Tana</option><option value="head">Bosh</option><option value="legs">Oyoq</option></select>
+      </div>
+      <button id="hitBtn" class="primary" disabled>Zarba berish</button>
+    </div>
+  </section>
+</main>
+<div id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+const API = "https://csbroflake-cd71.mrbestoffical0.workers.dev";
+// Faqat publishable kalit. Hozircha barcha so'rovlar Worker orqali o'tadi.
+const SUPABASE_URL = "https://hkzatrfihiuvelexckfo.supabase.co";
+const SUPABASE_KEY = "Sb_publishable_X9V3XBDLFH74-XrTg3YEPg_8nrh1M4Y";
+const PAGE = "https://mrbestoffical0-maker.github.io/Csbro/";
+
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const $ = id => document.getElementById(id);
+const user = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
+const me = {
+  id: user ? user.id : "Player",
+  name: user ? [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username || "Player" : "Player"
+};
+let lobby = null;   // { code, state, version }
+let session = 0;    // eski javoblarni bekor qilish uchun
+let timer = null;
+let busy = false;
+
+async function api(path, body) {
+  const url = API + path;
+  const ac = new AbortController();
+  const timeout = setTimeout(() => ac.abort(), 10000);
+  let status = "yo'q (javob kelmadi)";
+  let httpStatus = 0;
+  try {
+    const res = await fetch(url, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      signal: ac.signal
+    });
+    httpStatus = res.status;
+    status = res.status + " " + res.statusText;
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) {}
+    if (!res.ok) throw new Error((data && (data.error || data.message)) || text.slice(0, 300) || "Server xatosi");
+    if (!data) throw new Error("Server JSON qaytarmadi: " + text.slice(0, 200));
+    if (data.error) throw new Error(data.error);
+    return data;
+  } catch (e) {
+    let msg = String((e && e.message) || e);
+    if (e.name === "AbortError") msg = "10 soniyada javob kelmadi";
+    else if (e instanceof TypeError) msg += "\nInternetni yoki Worker CORS sozlamasini tekshiring.";
+    const error = new Error("HTTP status: " + status + "\nURL: " + url + "\nXato: " + msg);
+    error.status = httpStatus;
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function showError(e) {
+  $("error").textContent = e.message + "\n(yopish uchun bosing)";
+  $("error").hidden = false;
+  window.scrollTo(0, 0);
+}
+$("error").onclick = () => $("error").hidden = true;
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").hidden = true, 2200);
+}
+
+function newCode() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // O, 0, I, 1 yo'q
+  return Array.from(crypto.getRandomValues(new Uint8Array(5)), n => abc[n % abc.length]).join("");
+}
+
+// state.players (yoki state.p) massiv ham, obyekt ham bo'lishi mumkin
+function playersOf(state) {
+  const raw = (state && (state.players || state.p)) || [];
+  return Object.entries(raw).map(([key, p]) => {
+    const id = p.id ?? p.user_id ?? (Array.isArray(raw) ? p.name : key);
+    let team = String(p.team || "").toUpperCase();
+    if (team === "A") team = "CT";
+    if (team === "B") team = "T";
+    return { id, team, name: p.name || p.username || String(id), hp: p.hp ?? 100, armor: p.armor ?? 0 };
+  });
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function render() {
+  const players = playersOf(lobby.state);
+  $("code").textContent = lobby.code;
+  $("me").textContent = "Siz: " + me.name;
+  $("version").textContent = "version: " + (lobby.version ?? "–");
+
+  const list = $("players");
+  list.replaceChildren();
+  if (!players.length) list.append(el("p", "mute", "Hali o'yinchi yo'q. Kodni do'stlaringizga ulashing."));
+  for (const p of players) {
+    const row = el("div", "player");
+    const info = el("div", "info", p.name + (String(p.id) === String(me.id) ? " (siz)" : ""));
+    const bar = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = Math.max(0, Math.min(100, Number(p.hp) || 0)) + "%";
+    bar.append(fill);
+    info.append(el("small", "", "HP " + p.hp + ", Armor " + p.armor), bar);
+    row.append(el("span", "badge " + p.team, p.team || "?"), info);
+    list.append(row);
+  }
+
+  // Nishonlar ro'yxati faqat o'zgarganda yangilanadi (tanlov yopilib qolmasin)
+  const self = players.find(p => String(p.id) === String(me.id));
+  const foes = players.filter(p => p !== self && p.hp > 0 && !(self && self.team && p.team === self.team));
+  const select = $("target");
+  const signature = JSON.stringify(foes.map(p => [p.id, p.name]));
+  if (select.dataset.sig !== signature) {
+    const previous = select.value;
+    select.dataset.sig = signature;
+    select.replaceChildren(...foes.map(p => new Option(p.name, String(p.id))));
+    if (!foes.length) select.add(new Option("Nishon yo'q", ""));
+    if (foes.some(p => String(p.id) === previous)) select.value = previous;
+  }
+  $("hitBtn").disabled = busy || !foes.length;
+}
+
+async function refresh(id) {
+  clearTimeout(timer);
+  try {
+    const data = await api("/api/lobby?code=" + encodeURIComponent(lobby.code));
+    if (id !== session) return;
+    if (!(data.version < lobby.version)) {
+      lobby = { code: lobby.code, state: data.state, version: data.version };
+      render();
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => refresh(id), 2500);
+  } catch (e) {
+    if (id !== session) return;
+    clearTimeout(timer);
+    $("retryBtn").hidden = false;
+    showError(e);
+  }
+}
+
+function enter(data, code) {
+  session++;
+  lobby = { code, state: data.state || {}, version: data.version };
+  $("home").hidden = true;
+  $("lobby").hidden = false;
+  $("retryBtn").hidden = true;
+  $("error").hidden = true;
+  render();
+  refresh(session);
+}
+
+async function start(button, task) {
+  $("createBtn").disabled = $("joinBtn").disabled = true;
+  const label = button.textContent;
+  button.textContent = "Kuting...";
+  $("error").hidden = true;
+  try { await task(); }
+  catch (e) { showError(e); }
+  finally {
+    button.textContent = label;
+    $("createBtn").disabled = $("joinBtn").disabled = false;
+  }
+}
+
+$("createBtn").onclick = () => start($("createBtn"), async () => {
+  const code = newCode();
+  const state = {
+    round: 1,
+    players: {
+      [String(me.id)]: { id: me.id, name: me.name, team: "CT", hp: 100, armor: 50, alive: true }
+    }
+  };
+  const data = await api("/api/lobby/create", { code, player: me, state });
+  enter(data, data.code || code);
+});
+
+$("joinBtn").onclick = () => start($("joinBtn"), async () => {
+  const code = $("codeInput").value;
+  if (code.length !== 5) throw new Error("Kod 5 ta harf yoki raqamdan iborat bo'lishi kerak.");
+  const data = await api("/api/lobby?code=" + encodeURIComponent(code));
+  if (!data.state) throw new Error("Bu kodli lobbi topilmadi: " + code);
+
+  let result = data;
+  if (!playersOf(data.state).some(p => String(p.id) === String(me.id))) {
+    try {
+      const joined = await api("/api/lobby/join", { code, player: me });
+      if (joined.state) result = joined;
+    } catch (e) {
+      // 0: javob o'qilmadi (CORS yo'q 404 ham shunday ko'rinadi); 404/405: endpoint yo'q
+      if (![0, 404, 405].includes(e.status)) throw e;
+      console.warn(e.message);
+      toast("Join ishlamadi: ro'yxatda ko'rinmasligingiz mumkin");
+    }
+  }
+  enter(result, result.code || code);
+});
+
+const clean = value => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
+$("codeInput").removeAttribute("maxlength"); // bo'shliqli kod joylanganda ham kesilmasin
+$("codeInput").oninput = e => e.target.value = clean(e.target.value);
+$("codeInput").value = clean(new URLSearchParams(location.search).get("code"));
+
+$("leaveBtn").onclick = () => {
+  session++;
+  clearTimeout(timer);
+  lobby = null;
+  busy = false;
+  $("target").dataset.sig = "";
+  $("lobby").hidden = true;
+  $("home").hidden = false;
+  $("error").hidden = true;
+};
+
+$("retryBtn").onclick = () => {
+  $("retryBtn").hidden = true;
+  $("error").hidden = true;
+  refresh(session);
+};
+
+$("copyBtn").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(lobby.code);
+    toast("Kod nusxalandi");
+  } catch (e) {
+    const area = el("textarea", "", lobby.code);
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    toast(ok ? "Kod nusxalandi" : "Kodni qo'lda yozib oling: " + lobby.code);
+  }
+};
+
+$("shareBtn").onclick = () => {
+  const url = "https://t.me/share/url?url=" + encodeURIComponent(PAGE + "?code=" + lobby.code) +
+    "&text=" + encodeURIComponent("CS BRO lobbisiga qo'shil. Kod: " + lobby.code);
+  if (tg && tg.initData) tg.openTelegramLink(url);
+  else window.open(url, "_blank");
+};
+
+$("hitBtn").onclick = async () => {
+  const id = session;
+  const target = playersOf(lobby.state).find(p => String(p.id) === $("target").value);
+  if (!target) return;
+  busy = true;
+  $("hitBtn").disabled = true;
+  try {
+    await api("/api/hit", {
+      code: lobby.code,
+      round: lobby.state.round ?? 1,
+      shooter: me.id,
+      target: target.id,
+      weapon: $("weapon").value,
+      zone: $("zone").value
+    });
+    if (id !== session) return;
+    toast("Zarba yuborildi");
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("heavy");
+    if ($("retryBtn").hidden) refresh(id);
+  } catch (e) {
+    if (id === session) showError(e);
+  } finally {
+    if (id === session) { busy = false; render(); }
+  }
+};
+</script>
+</body>
+</html>
